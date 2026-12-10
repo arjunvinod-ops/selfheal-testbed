@@ -1,0 +1,134 @@
+[
+  {
+    "id": "KB-01",
+    "symptom": "pip install fails: ERROR: Could not find a version that satisfies the requirement X==V / No matching distribution found",
+    "root_cause": "A requirement is pinned to a version (or name) that is not published on PyPI.",
+    "resolution": "Check the package name spelling and pin to a version that exists (pip index versions <pkg>)."
+  },
+  {
+    "id": "KB-02",
+    "symptom": "ModuleNotFoundError: No module named 'X' when importing application code in CI",
+    "root_cause": "A runtime dependency is missing from requirements.txt (works locally because it is installed globally).",
+    "resolution": "Add the package providing the module to requirements.txt with a pinned version."
+  },
+  {
+    "id": "KB-03",
+    "symptom": "yaml.scanner.ScannerError / yaml.parser.ParserError: mapping values are not allowed here, expected <block end>",
+    "root_cause": "Indentation or syntax error in a YAML configuration file.",
+    "resolution": "Fix indentation so keys align under their parent mapping; validate with yaml.safe_load."
+  },
+  {
+    "id": "KB-04",
+    "symptom": "KeyError: missing required config key during config validation",
+    "root_cause": "A required key was removed or renamed in the application config.",
+    "resolution": "Restore the key with its previous value from git history."
+  },
+  {
+    "id": "KB-05",
+    "symptom": "FileNotFoundError: No such file or directory for a config path in CI",
+    "root_cause": "An environment variable in the workflow points at a wrong or renamed file path.",
+    "resolution": "Correct the path in the workflow env block to the file that exists in the repo."
+  },
+  {
+    "id": "KB-06",
+    "symptom": "actions/setup-python: The version 'X' with architecture 'x64' was not found",
+    "root_cause": "The workflow requests a Python version the runner image does not provide.",
+    "resolution": "Set python-version to a supported release such as 3.12."
+  },
+  {
+    "id": "KB-07",
+    "symptom": "SyntaxError: expected ':' / invalid syntax during compileall or import",
+    "root_cause": "A recent commit introduced a Python syntax error.",
+    "resolution": "Fix the syntax at the line reported in the traceback."
+  },
+  {
+    "id": "KB-08",
+    "symptom": "pytest AssertionError after a change to business logic; boundary values differ",
+    "root_cause": "A comparison operator or boundary condition was changed (off-by-one).",
+    "resolution": "Review the recent diff for < vs <= changes and restore the intended boundary."
+  },
+  {
+    "id": "KB-09",
+    "symptom": "Test fails with TimeoutError / socket timed out / read timed out against a local server",
+    "root_cause": "A latency regression (blocking call or sleep) was added to a request handler.",
+    "resolution": "Remove the blocking call or move it off the request path."
+  },
+  {
+    "id": "KB-10",
+    "symptom": "Deploy health check fails: Connection refused",
+    "root_cause": "The health check targets a different host or port than the service binds to.",
+    "resolution": "Make the health check use the same configured port as the server."
+  },
+  {
+    "id": "KB-11",
+    "symptom": "Deploy health check fails: HTTP Error 404: Not Found",
+    "root_cause": "Configured health endpoint path does not match the route the service exposes.",
+    "resolution": "Align the health_path config with the server's health route."
+  },
+  {
+    "id": "KB-12",
+    "symptom": "No module named app.X / Error while finding module specification in a workflow step",
+    "root_cause": "The workflow invokes a module name that does not exist in the repository.",
+    "resolution": "Fix the module name in the workflow run command."
+  },
+  {
+    "id": "KB-13",
+    "symptom": "Test output differs only in CI, e.g. currency, locale or timezone in formatted strings",
+    "root_cause": "An environment variable set in the workflow overrides application defaults during tests.",
+    "resolution": "Remove the env override from the test step or set it to the expected value."
+  },
+  {
+    "id": "KB-14",
+    "symptom": "NameError / ImportError: cannot import name 'X' after a refactor",
+    "root_cause": "A function or class was renamed without updating its callers.",
+    "resolution": "Restore the original name or update every caller."
+  },
+  {
+    "id": "KB-15",
+    "symptom": "pip install fails: ERROR: Invalid requirement / Expected end or semicolon in a requirements file line",
+    "root_cause": "A requirements line uses a malformed version specifier (for example a single '=' or a stray character).",
+    "resolution": "Fix the specifier syntax, e.g. use '==' for exact pins or '>=' for minimum versions."
+  },
+  {
+    "id": "KB-16",
+    "symptom": "pip install fails: ResolutionImpossible / Cannot install X because these package versions have conflicting dependencies",
+    "root_cause": "The same package is pinned more than once, or two pins require incompatible versions.",
+    "resolution": "Remove duplicate or contradictory pins so each package has a single compatible constraint."
+  },
+  {
+    "id": "KB-17",
+    "symptom": "ERROR: Could not open requirements file: [Errno 2] No such file or directory",
+    "root_cause": "The install command references a requirements file path that does not exist in the checkout.",
+    "resolution": "Correct the file name/path in the workflow step, or make sure the job checks out the repository."
+  },
+  {
+    "id": "KB-18",
+    "symptom": "pip install retries then fails: Failed to establish a new connection / Name or service not known for the package index",
+    "root_cause": "pip is configured (requirements file, pip.conf or env) to use an index URL that is unreachable.",
+    "resolution": "Remove or correct the custom --index-url / PIP_INDEX_URL so pip uses a reachable index."
+  },
+  {
+    "id": "KB-19",
+    "symptom": "yaml.scanner.ScannerError: found character '\t' that cannot start any token",
+    "root_cause": "A YAML file is indented with tab characters, which YAML does not allow.",
+    "resolution": "Replace tabs with spaces, keeping the indentation level of the surrounding keys."
+  },
+  {
+    "id": "KB-20",
+    "symptom": "Workflow step fails with file or directory not found, Can't list 'X', or No module named 'app' only in one step",
+    "root_cause": "The step runs in the wrong directory (working-directory) or points at a path that does not exist in the repository.",
+    "resolution": "Run the step from the repository root and reference the paths that actually exist."
+  },
+  {
+    "id": "KB-21",
+    "symptom": "urllib.error.URLError / connection refused or 503 when calling a local service only in CI; http_proxy or HTTP_PROXY is set",
+    "root_cause": "A proxy environment variable routes requests for localhost through a proxy that is unreachable.",
+    "resolution": "Remove the proxy variable from that step or add localhost/127.0.0.1 to no_proxy."
+  },
+  {
+    "id": "KB-22",
+    "symptom": "Deploy or health check step reports a failing exit code although the service logs look healthy, or the reverse",
+    "root_cause": "The deploy script's exit code or health-check logic does not match the real health status (inverted condition, wrong status code or wrong bind address).",
+    "resolution": "Make the script return 0 only when the health check genuinely succeeds and check the same host, port and path the service uses."
+  }
+]

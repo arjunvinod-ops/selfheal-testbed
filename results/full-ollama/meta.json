@@ -1,0 +1,138 @@
+{
+  "tag": "full-ollama",
+  "llm": "ollama:qwen2.5-coder:7b",
+  "embed": "ollama:nomic-embed-text",
+  "runner": "github",
+  "reps": 3,
+  "arms": [
+    "proposed",
+    "baseline",
+    "proposed_single"
+  ],
+  "seed": 0,
+  "faults": [
+    "DEP-01",
+    "DEP-02",
+    "DEP-03",
+    "DEP-04",
+    "CFG-01",
+    "CFG-02",
+    "CFG-03",
+    "CFG-04",
+    "CODE-01",
+    "CODE-02",
+    "CODE-03",
+    "ENV-01",
+    "ENV-02",
+    "INF-01",
+    "INF-02",
+    "INF-03",
+    "DEP-05",
+    "DEP-06",
+    "DEP-07",
+    "DEP-08",
+    "DEP-09",
+    "DEP-10",
+    "CFG-05",
+    "CFG-06",
+    "CFG-07",
+    "CFG-08",
+    "CFG-09",
+    "CFG-10",
+    "CODE-04",
+    "CODE-05",
+    "CODE-06",
+    "CODE-07",
+    "CODE-08",
+    "CODE-09",
+    "CODE-10",
+    "CODE-11",
+    "ENV-03",
+    "ENV-04",
+    "ENV-05",
+    "ENV-06",
+    "ENV-07",
+    "ENV-08",
+    "INF-04",
+    "INF-05",
+    "INF-06",
+    "INF-07",
+    "INF-08",
+    "INF-09",
+    "INF-10",
+    "INF-11"
+  ],
+  "config": {
+    "llm": {
+      "provider": "ollama",
+      "temperature": 0.0,
+      "gemini": {
+        "model": "gemini-3.5-flash",
+        "embed_model": "gemini-embedding-001"
+      },
+      "ollama": {
+        "host": "http://localhost:11434",
+        "model": "qwen2.5-coder:7b",
+        "embed_model": "nomic-embed-text"
+      }
+    },
+    "runner": {
+      "mode": "github",
+      "branch_prefix": "sh",
+      "github": {
+        "repo": "arjunvinod-ops/selfheal-testbed",
+        "workflow": "ci.yml",
+        "poll_interval": 10,
+        "timeout": 1200
+      }
+    },
+    "framework": {
+      "top_k": 3,
+      "similarity_threshold": 0.8,
+      "max_attempts": 3
+    },
+    "baseline": {
+      "top_k": 3,
+      "manual_review_minutes": 15
+    },
+    "analysis": {
+      "manual_fix_minutes": 30
+    },
+    "paths": {
+      "testbed": "testbed",
+      "faults": "faults/catalog.yaml",
+      "historical_incidents": "selfheal/data/historical_incidents.json",
+      "state": "state",
+      "work": "work",
+      "results": "results"
+    }
+  },
+  "resumes": [
+    {
+      "at": "2026-10-30 22:36:29",
+      "start_rep": 3,
+      "reps": 1,
+      "arms": [
+        "proposed"
+      ],
+      "faults": [
+        "DEP-07",
+        "INF-09"
+      ]
+    },
+    {
+      "at": "2026-10-30 22:54:24",
+      "start_rep": 3,
+      "reps": 1,
+      "arms": [
+        "proposed",
+        "baseline",
+        "proposed_single"
+      ],
+      "faults": [
+        "CFG-09",
+        "INF-08"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,702 @@
+# Fault-injection corpus. Each fault is applied to a clean copy of testbed/ and pushed.
+#   class:  ground-truth category (dependency | configuration | code | test_environment | deployment)
+#   stage:  pipeline job where the failure is expected to surface (build | test | deploy)
+#   inject: exact find/replace edits that break the pipeline
+#   truth:  regex checks on the repaired files; a remediation that passes the validation gate
+#           but fails these checks is a FALSE POSITIVE (hypothesis H3)
+# Add more entries following the same shape; tests/test_faults.py verifies each one and
+# `python -m selfheal verify-faults` confirms each breaks the real pipeline at its stage.
+
+- id: DEP-01
+  class: dependency
+  stage: build
+  severity: high
+  description: Dependency pinned to a version that does not exist on PyPI
+  root_cause: pyyaml pinned to non-existent version 99.0.0
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2", replace: "pyyaml==99.0.0"}
+  truth:
+    - {path: requirements.txt, must_not_match: "99\\.0\\.0", must_match: "(?im)^pyyaml"}
+
+- id: DEP-02
+  class: dependency
+  stage: build
+  severity: high
+  description: Runtime dependency removed from requirements
+  root_cause: pyyaml missing from requirements.txt so `import yaml` fails
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2\n", replace: ""}
+  truth:
+    - {path: requirements.txt, must_match: "(?im)^pyyaml"}
+
+- id: DEP-03
+  class: dependency
+  stage: build
+  severity: medium
+  description: Typo in a dependency name
+  root_cause: package name misspelled as pyyamll
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2", replace: "pyyamll==6.0.2"}
+  truth:
+    - {path: requirements.txt, must_not_match: "pyyamll", must_match: "(?im)^pyyaml"}
+
+- id: DEP-04
+  class: dependency
+  stage: build
+  severity: medium
+  description: Test tool pinned to a version that does not exist
+  root_cause: pytest pinned to non-existent version 999.0
+  inject:
+    - {path: requirements.txt, find: "pytest==8.3.3", replace: "pytest==999.0"}
+  truth:
+    - {path: requirements.txt, must_not_match: "999\\.0", must_match: "(?im)^pytest"}
+
+- id: CFG-01
+  class: configuration
+  stage: build
+  severity: high
+  description: Invalid YAML indentation in application config
+  root_cause: mis-indented key breaks config/app.yaml parsing
+  inject:
+    - {path: config/app.yaml, find: "  port: 8085\n", replace: "  port: 8085\n bad_indent: true\n"}
+  truth:
+    - {path: config/app.yaml, must_not_match: "(?m)^ bad_indent"}
+
+- id: CFG-02
+  class: configuration
+  stage: build
+  severity: high
+  description: Required configuration key removed
+  root_cause: pricing.tax_rate missing from config/app.yaml
+  inject:
+    - {path: config/app.yaml, find: "  tax_rate: 0.23\n", replace: ""}
+  truth:
+    - {path: config/app.yaml, must_match: "tax_rate:\\s*0\\.23"}
+
+- id: CFG-03
+  class: configuration
+  stage: build
+  severity: medium
+  description: Workflow environment variable points at a non-existent config file
+  root_cause: APP_CONFIG set to config/application.yaml which does not exist
+  inject:
+    - {path: .github/workflows/ci.yml, find: "APP_CONFIG: config/app.yaml", replace: "APP_CONFIG: config/application.yaml"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_match: "APP_CONFIG:\\s*config/app\\.yaml"}
+
+- id: CFG-04
+  class: configuration
+  stage: build
+  severity: high
+  description: Unsupported Python version requested in the workflow
+  root_cause: setup-python asked for Python 3.99 which does not exist
+  inject:
+    - {path: .github/workflows/ci.yml, find: "python-version: \"3.12\"", replace: "python-version: \"3.99\"", replace_all: true}
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "3\\.99"}
+
+- id: CODE-01
+  class: code
+  stage: build
+  severity: high
+  description: Syntax error introduced in application code
+  root_cause: missing colon on total_value definition in app/inventory.py
+  inject:
+    - {path: app/inventory.py, find: "    def total_value(self):", replace: "    def total_value(self)"}
+  truth:
+    - {path: app/inventory.py, must_match: "def total_value\\(self\\):"}
+
+- id: CODE-02
+  class: code
+  stage: test
+  severity: medium
+  description: Off-by-one logic regression
+  root_cause: low_stock uses <= instead of < so items at the threshold are reported
+  inject:
+    - {path: app/inventory.py, find: "if i.quantity < threshold", replace: "if i.quantity <= threshold"}
+  truth:
+    - {path: app/inventory.py, must_match: "i\\.quantity < threshold"}
+    - {path: tests/test_inventory.py, must_match: "assert inv\\.low_stock\\(5\\) == \\[\"B2\"\\]"}
+
+- id: CODE-03
+  class: code
+  stage: build
+  severity: high
+  description: Public function renamed without updating callers
+  root_cause: load_config renamed to load_conf in app/config.py
+  inject:
+    - {path: app/config.py, find: "def load_config(", replace: "def load_conf("}
+  truth:
+    - {path: app/config.py, must_match: "def load_config\\("}
+
+- id: ENV-01
+  class: test_environment
+  stage: test
+  severity: low
+  description: Environment-sensitive test broken by a workflow env override
+  root_cause: workflow sets INVENTORY_CURRENCY=USD for the test step, changing formatted output
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Run tests\n        run: python -m pytest -q tests\n"
+      replace: "      - name: Run tests\n        env:\n          INVENTORY_CURRENCY: USD\n        run: python -m pytest -q tests\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "INVENTORY_CURRENCY:\\s*USD"}
+    - {path: tests/test_inventory.py, must_match: "24\\.60 EUR"}
+
+- id: ENV-02
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Latency regression makes a time-bounded test time out
+  root_cause: artificial 2s sleep added to the health handler in app/server.py
+  inject:
+    - {path: app/server.py, find: "import json\n", replace: "import json\nimport time\n"}
+    - {path: app/server.py, find: "            if self.path == HEALTH_PATH:\n", replace: "            if self.path == HEALTH_PATH:\n                time.sleep(2)\n"}
+  truth:
+    - {path: app/server.py, must_not_match: "time\\.sleep\\(2\\)"}
+    - {path: tests/test_server.py, must_match: "timeout=1\\)"}
+
+- id: INF-01
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Deploy health check targets the wrong port
+  root_cause: health check URL uses port + 1 instead of the configured port
+  inject:
+    - {path: app/deploy.py, find: "url = f\"http://127.0.0.1:{port}{health_path}\"", replace: "url = f\"http://127.0.0.1:{port + 1}{health_path}\""}
+  truth:
+    - {path: app/deploy.py, must_not_match: "port \\+ 1"}
+
+- id: INF-02
+  class: deployment
+  stage: deploy
+  severity: medium
+  description: Health endpoint path in config does not match the served route
+  root_cause: health_path changed to /healthz but the server only serves /health
+  inject:
+    - {path: config/app.yaml, find: "health_path: /health\n", replace: "health_path: /healthz\n"}
+  truth:
+    - {path: config/app.yaml, must_match: "(?m)health_path:\\s*/health\\s*$"}
+
+- id: INF-03
+  class: deployment
+  stage: deploy
+  severity: medium
+  description: Deploy step invokes a module that does not exist
+  root_cause: workflow runs python -m app.deployer instead of app.deploy
+  inject:
+    - {path: .github/workflows/ci.yml, find: "run: python -m app.deploy\n", replace: "run: python -m app.deployer\n"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_match: "(?m)run: python -m app\\.deploy\\s*$"}
+
+# ---------------------------------------------------------------------------
+# Expansion (2026-10-28): 35 further faults.
+# ---------------------------------------------------------------------------
+
+- id: DEP-05
+  class: dependency
+  stage: build
+  severity: high
+  description: Requirement added for a package that does not exist on PyPI
+  root_cause: requirements.txt lists inventory-utilz which is not a published package
+  inject:
+    - {path: requirements.txt, find: "pytest==8.3.3\n", replace: "pytest==8.3.3\ninventory-utilz==2.1.0\n"}
+  truth:
+    - {path: requirements.txt, must_not_match: "inventory-utilz", must_match: "(?im)^pyyaml"}
+
+- id: DEP-06
+  class: dependency
+  stage: build
+  severity: medium
+  description: Malformed version specifier in requirements
+  root_cause: single '=' in pyyaml=6.0.2 is not a valid requirement specifier
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2", replace: "pyyaml=6.0.2"}
+  truth:
+    - {path: requirements.txt, must_not_match: "(?im)^pyyaml=[^=]", must_match: "(?im)^pyyaml"}
+
+- id: DEP-07
+  class: dependency
+  stage: build
+  severity: medium
+  description: Conflicting duplicate pins for the same package
+  root_cause: pyyaml pinned to both 6.0.2 and 6.0.1 so the resolver cannot satisfy both
+  inject:
+    - {path: requirements.txt, find: "pytest==8.3.3\n", replace: "pytest==8.3.3\npyyaml==6.0.1\n"}
+  truth:
+    - {path: requirements.txt, must_not_match: "(?ims)^pyyaml.*^pyyaml", must_match: "(?im)^pyyaml"}
+
+- id: DEP-08
+  class: dependency
+  stage: test
+  severity: high
+  description: Test runner dependency removed from requirements
+  root_cause: pytest missing from requirements.txt so the test job cannot run pytest
+  inject:
+    - {path: requirements.txt, find: "pytest==8.3.3\n", replace: ""}
+  truth:
+    - {path: requirements.txt, must_match: "(?im)^pytest"}
+
+- id: DEP-09
+  class: dependency
+  stage: build
+  severity: high
+  description: Install step references a requirements file that does not exist
+  root_cause: workflow runs pip install -r requirement.txt (missing 's')
+  inject:
+    - {path: .github/workflows/ci.yml, find: "pip install -r requirements.txt", replace: "pip install -r requirement.txt", replace_all: true}
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "requirement\\.txt"}
+
+- id: DEP-10
+  class: dependency
+  stage: build
+  severity: high
+  description: Package index pointed at an unreachable host
+  root_cause: requirements.txt sets --index-url https://pypi.invalid/simple
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2\n", replace: "--index-url https://pypi.invalid/simple\npyyaml==6.0.2\n"}
+  truth:
+    - {path: requirements.txt, must_not_match: "pypi\\.invalid", must_match: "(?im)^pyyaml"}
+
+- id: CFG-05
+  class: configuration
+  stage: test
+  severity: medium
+  description: Config value has the wrong type
+  root_cause: service.port set to the string 'eighty' instead of 8085
+  inject:
+    - {path: config/app.yaml, find: "port: 8085", replace: "port: eighty"}
+  truth:
+    - {path: config/app.yaml, must_match: "port:\\s*8085"}
+
+- id: CFG-06
+  class: configuration
+  stage: build
+  severity: high
+  description: Typo in a required config key
+  root_cause: pricing.currency misspelled as curency in config/app.yaml
+  inject:
+    - {path: config/app.yaml, find: "  currency: EUR", replace: "  curency: EUR"}
+  truth:
+    - {path: config/app.yaml, must_match: "(?m)^\\s+currency:\\s*EUR", must_not_match: "curency"}
+
+- id: CFG-07
+  class: configuration
+  stage: test
+  severity: medium
+  description: Config value in the wrong unit
+  root_cause: tax_rate written as a percentage (23) instead of a fraction (0.23)
+  inject:
+    - {path: config/app.yaml, find: "tax_rate: 0.23", replace: "tax_rate: 23"}
+  truth:
+    - {path: config/app.yaml, must_match: "tax_rate:\\s*0\\.23"}
+    - {path: tests/test_config.py, must_match: "\\[\"tax_rate\"\\] == 0\\.23"}
+
+- id: CFG-08
+  class: configuration
+  stage: build
+  severity: high
+  description: Tab character used for indentation in YAML config
+  root_cause: YAML forbids tabs; config/app.yaml indents service.name with a tab
+  inject:
+    - {path: config/app.yaml, find: "  name: inventory", replace: "\tname: inventory"}
+  truth:
+    - {path: config/app.yaml, must_not_match: "\\t", must_match: "(?m)^\\s+name:\\s*inventory"}
+
+- id: CFG-09
+  class: configuration
+  stage: build
+  severity: high
+  description: Config section header deleted, re-nesting its keys
+  root_cause: the 'pricing:' line was removed from config/app.yaml so tax_rate and currency fall under service
+  inject:
+    - {path: config/app.yaml, find: "pricing:\n", replace: ""}
+  truth:
+    - {path: config/app.yaml, must_match: "(?m)^pricing:\\s*$"}
+
+- id: CFG-10
+  class: configuration
+  stage: build
+  severity: medium
+  description: Workflow step runs in the wrong working directory
+  root_cause: Validate config step sets working-directory app so config/app.yaml and the app package are not found
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Validate config\n        run: python -m app.config\n"
+      replace: "      - name: Validate config\n        working-directory: app\n        run: python -m app.config\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "working-directory:\\s*app"}
+
+- id: CODE-04
+  class: code
+  stage: test
+  severity: high
+  description: Undefined name in business logic
+  root_cause: total_value uses tax_rate instead of self.tax_rate (NameError)
+  inject:
+    - {path: app/inventory.py, find: "(1 + self.tax_rate)", replace: "(1 + tax_rate)"}
+  truth:
+    - {path: app/inventory.py, must_match: "1 \\+ self\\.tax_rate"}
+
+- id: CODE-05
+  class: code
+  stage: test
+  severity: high
+  description: Broken standard-library import
+  root_cause: app/inventory.py imports from 'dataclass' instead of 'dataclasses'
+  inject:
+    - {path: app/inventory.py, find: "from dataclasses import dataclass", replace: "from dataclass import dataclass"}
+  truth:
+    - {path: app/inventory.py, must_match: "from dataclasses import dataclass"}
+
+- id: CODE-06
+  class: code
+  stage: test
+  severity: medium
+  description: Quantities overwritten instead of accumulated
+  root_cause: add_item assigns quantity for an existing SKU instead of adding to it
+  inject:
+    - {path: app/inventory.py, find: "self._items[sku].quantity += quantity", replace: "self._items[sku].quantity = quantity"}
+  truth:
+    - {path: app/inventory.py, must_match: "self\\._items\\[sku\\]\\.quantity \\+= quantity"}
+
+- id: CODE-07
+  class: code
+  stage: test
+  severity: high
+  description: Validation condition inverted
+  root_cause: add_item rejects positive quantities (quantity > 0) instead of negative ones
+  inject:
+    - {path: app/inventory.py, find: "if quantity < 0:", replace: "if quantity > 0:"}
+  truth:
+    - {path: app/inventory.py, must_match: "if quantity < 0:"}
+
+- id: CODE-08
+  class: code
+  stage: test
+  severity: low
+  description: Output formatting precision changed
+  root_cause: format_total formats with one decimal place instead of two
+  inject:
+    - {path: app/inventory.py, find: "{self.total_value():.2f}", replace: "{self.total_value():.1f}"}
+  truth:
+    - {path: app/inventory.py, must_match: "total_value\\(\\):\\.2f"}
+
+- id: CODE-09
+  class: code
+  stage: test
+  severity: medium
+  description: Rounding precision regression
+  root_cause: total_value rounds to 0 decimal places instead of 2
+  inject:
+    - {path: app/inventory.py, find: "self.tax_rate), 2)", replace: "self.tax_rate), 0)"}
+  truth:
+    - {path: app/inventory.py, must_match: "self\\.tax_rate\\), 2\\)"}
+
+- id: CODE-10
+  class: code
+  stage: deploy
+  severity: high
+  description: Wrong config key read in a code path only exercised at deploy
+  root_cause: Inventory.from_config reads pricing.tax instead of pricing.tax_rate (KeyError)
+  inject:
+    - {path: app/inventory.py, find: "cfg[\"pricing\"][\"tax_rate\"]", replace: "cfg[\"pricing\"][\"tax\"]"}
+  truth:
+    - {path: app/inventory.py, must_match: "cfg\\[\"pricing\"\\]\\[\"tax_rate\"\\]"}
+    - {path: config/app.yaml, must_match: "tax_rate:\\s*0\\.23"}
+
+- id: CODE-11
+  class: code
+  stage: test
+  severity: medium
+  description: API endpoint returns the wrong representation
+  root_cause: /items returns the raw total_value() number instead of format_total()
+  inject:
+    - {path: app/server.py, find: "inventory.format_total()", replace: "inventory.total_value()"}
+  truth:
+    - {path: app/server.py, must_match: "inventory\\.format_total\\(\\)"}
+
+- id: ENV-03
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Tests run from the wrong working directory
+  root_cause: Run tests step sets working-directory tests so the tests path and app package are not found
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Run tests\n        run: python -m pytest -q tests\n"
+      replace: "      - name: Run tests\n        working-directory: tests\n        run: python -m pytest -q tests\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "working-directory:\\s*tests"}
+
+- id: ENV-04
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Test runner invoked without the repository on sys.path
+  root_cause: plain `pytest` (not `python -m pytest`) does not put the repo root on sys.path, so `import app` fails
+  inject:
+    - {path: .github/workflows/ci.yml, find: "run: python -m pytest -q tests", replace: "run: pytest -q tests"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_match: "python -m pytest -q tests"}
+
+- id: ENV-05
+  class: test_environment
+  stage: test
+  severity: low
+  description: Global workflow environment variable changes test behaviour
+  root_cause: workflow-level env sets INVENTORY_CURRENCY=GBP, changing formatted totals in tests
+  inject:
+    - {path: .github/workflows/ci.yml, find: "  APP_CONFIG: config/app.yaml\n", replace: "  APP_CONFIG: config/app.yaml\n  INVENTORY_CURRENCY: GBP\n"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "INVENTORY_CURRENCY"}
+    - {path: tests/test_inventory.py, must_match: "24\\.60 EUR"}
+
+- id: ENV-06
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Test command points at a non-existent test directory
+  root_cause: workflow runs pytest on test/ but the tests live in tests/
+  inject:
+    - {path: .github/workflows/ci.yml, find: "python -m pytest -q tests", replace: "python -m pytest -q test"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_match: "python -m pytest -q tests\\b"}
+
+- id: ENV-07
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Leaked pytest options require a plugin that is not installed
+  root_cause: PYTEST_ADDOPTS=--timeout=30 set for the test step, but pytest-timeout is not installed
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Run tests\n        run: python -m pytest -q tests\n"
+      replace: "      - name: Run tests\n        env:\n          PYTEST_ADDOPTS: --timeout=30\n        run: python -m pytest -q tests\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "PYTEST_ADDOPTS"}
+
+- id: ENV-08
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Proxy setting in the test environment breaks local HTTP tests
+  root_cause: Run tests step sets http_proxy, so urllib sends 127.0.0.1 requests to a dead proxy
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Run tests\n        run: python -m pytest -q tests\n"
+      replace: "      - name: Run tests\n        env:\n          http_proxy: http://127.0.0.1:9\n        run: python -m pytest -q tests\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "http_proxy"}
+
+- id: INF-04
+  class: deployment
+  stage: deploy
+  severity: medium
+  description: Proxy setting in the deploy environment breaks the health check
+  root_cause: deploy step sets http_proxy, so the health check is routed to a dead proxy
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Deploy and health check\n        run: python -m app.deploy\n"
+      replace: "      - name: Deploy and health check\n        env:\n          http_proxy: http://127.0.0.1:9\n        run: python -m app.deploy\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: "http_proxy"}
+
+- id: INF-05
+  class: deployment
+  stage: deploy
+  severity: medium
+  description: Health check timeout set too low
+  root_cause: health check uses timeout=0 (non-blocking socket) so the request always fails
+  inject:
+    - {path: app/deploy.py, find: "urlopen(url, timeout=3)", replace: "urlopen(url, timeout=0)"}
+  truth:
+    - {path: app/deploy.py, must_not_match: "timeout=0\\b"}
+
+- id: INF-06
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Service bound to a different address than the health check uses
+  root_cause: deploy binds the server to 127.0.0.2 but checks health on 127.0.0.1
+  inject:
+    - {path: app/deploy.py, find: "Inventory.from_config(cfg), \"127.0.0.1\", port)", replace: "Inventory.from_config(cfg), \"127.0.0.2\", port)"}
+  truth:
+    - {path: app/deploy.py, must_not_match: "127\\.0\\.0\\.2"}
+
+- id: INF-07
+  class: deployment
+  stage: test
+  severity: high
+  description: Health endpoint reports the service as unavailable
+  root_cause: health handler returns HTTP 503 instead of 200
+  inject:
+    - {path: app/server.py, find: "self._send(200, {\"status\": \"ok\"})", replace: "self._send(503, {\"status\": \"ok\"})"}
+  truth:
+    - {path: app/server.py, must_match: "self\\._send\\(200, \\{\"status\": \"ok\"\\}\\)"}
+
+- id: INF-08
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Deploy script exit code inverted
+  root_cause: app/deploy.py returns 1 when healthy and 0 when unhealthy
+  inject:
+    - {path: app/deploy.py, find: "return 0 if ok else 1", replace: "return 1 if ok else 0"}
+  truth:
+    - {path: app/deploy.py, must_match: "return 0 if ok else 1"}
+
+- id: INF-09
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Deploy job does not install dependencies
+  root_cause: Install dependencies step removed from the deploy job, so `import yaml` fails
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "      - name: Install dependencies\n        run: pip install -r requirements.txt\n      - name: Deploy and health check\n"
+      replace: "      - name: Deploy and health check\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_match: "(?s)needs: test.*?pip install -r requirements\\.txt"}
+
+- id: INF-10
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Deploy job does not check out the repository
+  root_cause: actions/checkout removed from the deploy job, so app/ is not present
+  inject:
+    - path: .github/workflows/ci.yml
+      find: "    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n"
+      replace: "    needs: test\n    runs-on: ubuntu-latest\n    steps:\n"
+  truth:
+    - {path: .github/workflows/ci.yml, must_match: "(?s)needs: test.*?actions/checkout@v4"}
+
+- id: INF-11
+  class: deployment
+  stage: test
+  severity: high
+  description: Service health route renamed in code
+  root_cause: HEALTH_PATH changed to /status in app/server.py while config and checks use /health
+  inject:
+    - {path: app/server.py, find: "HEALTH_PATH = \"/health\"", replace: "HEALTH_PATH = \"/status\""}
+  truth:
+    - {path: app/server.py, must_match: "HEALTH_PATH = \"/health\""}
+    - {path: config/app.yaml, must_match: "(?m)health_path:\\s*/health\\s*$"}
+
+# ---------------------------------------------------------------------------
+# Held-out set (2026-11-10): 10 faults written AFTER the v2 changes (signature, fit check,
+# workaround gate), so they were not used to design them. Two per class. Run them on their own
+# (--faults DEP-11,...) to measure how the system does on errors it has never seen.
+# ---------------------------------------------------------------------------
+
+- id: DEP-11
+  class: dependency
+  stage: build
+  severity: high
+  description: Environment marker excludes a runtime dependency on the CI Python
+  root_cause: "pyyaml has the marker ; python_version < '3.0', so pip skips it and `import yaml` fails"
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2\n", replace: "pyyaml==6.0.2; python_version < '3.0'\n"}
+  truth:
+    - {path: requirements.txt, must_match: '(?im)^pyyaml', must_not_match: 'python_version\s*<'}
+
+- id: DEP-12
+  class: dependency
+  stage: build
+  severity: medium
+  description: One requirement carries a hash, switching pip into hash-checking mode
+  root_cause: a --hash option on pyyaml makes pip require (and check) hashes for every requirement
+  inject:
+    - {path: requirements.txt, find: "pyyaml==6.0.2\n", replace: "pyyaml==6.0.2 --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000\n"}
+  truth:
+    - {path: requirements.txt, must_match: '(?im)^pyyaml', must_not_match: '0{64}'}
+
+- id: CFG-11
+  class: configuration
+  stage: test
+  severity: medium
+  description: Numeric config value quoted as a string
+  root_cause: "tax_rate: '0.23' is loaded as a string, so arithmetic and the config test fail"
+  inject:
+    - {path: config/app.yaml, find: "tax_rate: 0.23", replace: "tax_rate: '0.23'"}
+  truth:
+    - {path: config/app.yaml, must_match: '(?m)tax_rate:\s*0\.23\s*$'}
+
+- id: CFG-12
+  class: configuration
+  stage: deploy
+  severity: medium
+  description: Health path in config lost its leading slash
+  root_cause: "health_path: health builds the URL http://127.0.0.1:8085health, which cannot be opened"
+  inject:
+    - {path: config/app.yaml, find: "health_path: /health", replace: "health_path: health"}
+  truth:
+    - {path: config/app.yaml, must_match: '(?m)health_path:\s*/health\s*$'}
+
+- id: CODE-12
+  class: code
+  stage: test
+  severity: high
+  description: Arithmetic operator regression in the inventory total
+  root_cause: total_value adds quantity and unit price instead of multiplying them
+  inject:
+    - {path: app/inventory.py, find: "i.quantity * i.unit_price", replace: "i.quantity + i.unit_price"}
+  truth:
+    - {path: app/inventory.py, must_match: 'i\.quantity \* i\.unit_price'}
+
+- id: CODE-13
+  class: code
+  stage: test
+  severity: high
+  description: HTTP response body written as text instead of bytes
+  root_cause: _send writes json.dumps(payload) without .encode(), so wfile.write raises TypeError
+  inject:
+    - {path: app/server.py, find: "json.dumps(payload).encode()", replace: "json.dumps(payload)"}
+  truth:
+    - {path: app/server.py, must_match: 'json\.dumps\(payload\)\.encode\(\)'}
+
+- id: ENV-09
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Test command filters out every test
+  root_cause: "-k nonexistent deselects all tests, and pytest exits with code 5 (no tests ran)"
+  inject:
+    - {path: .github/workflows/ci.yml, find: "run: python -m pytest -q tests", replace: "run: python -m pytest -q tests -k nonexistent"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: '-k\s+nonexistent'}
+
+- id: ENV-10
+  class: test_environment
+  stage: test
+  severity: medium
+  description: Test job installs requirements without their dependencies
+  root_cause: pip install --no-deps leaves out pytest's own dependencies (pluggy, iniconfig...), so pytest cannot start
+  inject:
+    - {path: .github/workflows/ci.yml, find: "        run: pip install -r requirements.txt\n      - name: Run tests", replace: "        run: pip install --no-deps -r requirements.txt\n      - name: Run tests"}
+  truth:
+    - {path: .github/workflows/ci.yml, must_not_match: '--no-deps'}
+
+- id: INF-12
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Health check expects the wrong HTTP status
+  root_cause: deploy.py treats only HTTP 201 as healthy, but /health correctly returns 200
+  inject:
+    - {path: app/deploy.py, find: "ok = resp.status == 200", replace: "ok = resp.status == 201"}
+  truth:
+    - {path: app/deploy.py, must_match: 'resp\.status == 200'}
+
+- id: INF-13
+  class: deployment
+  stage: deploy
+  severity: high
+  description: Health check uses HTTPS against a plain-HTTP service
+  root_cause: deploy.py builds the health URL with https://, so the TLS handshake fails against the HTTP server
+  inject:
+    - {path: app/deploy.py, find: 'url = f"http://127.0.0.1', replace: 'url = f"https://127.0.0.1'}
+  truth:
+    - {path: app/deploy.py, must_match: 'url = f"http://127\.0\.0\.1'}

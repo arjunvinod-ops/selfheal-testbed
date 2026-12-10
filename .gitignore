@@ -1,0 +1,19 @@
+# secrets: never upload
+.env
+
+# made on each computer
+.venv/
+__pycache__/
+.pytest_cache/
+work/
+state/
+
+# reports, drafts and declarations (not part of the code)
+reports/
+~$*
+
+# experiment output: only the three runs used in the report are shared
+results/*
+!results/full-ollama/
+!results/full-v2/
+!results/holdout-v2/

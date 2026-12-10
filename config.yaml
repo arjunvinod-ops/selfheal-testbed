@@ -1,0 +1,44 @@
+llm:
+  provider: gemini            # gemini | ollama | mock
+  temperature: 0.0            # fixed to limit LLM non-determinism (threat to validity, Section 4.4)
+  gemini:
+    model: gemini-3.5-flash   # pinned (not *-latest) for reproducibility; 3.8-flash was timing out under load
+    embed_model: gemini-embedding-001
+  ollama:
+    host: http://localhost:11434
+    model: qwen2.5-coder:7b
+    embed_model: nomic-embed-text
+
+runner:
+  mode: github                # github (real GitHub Actions logs) | local (dev only, emulates the workflow)
+  branch_prefix: sh
+  github:
+    repo: ""                  # owner/name; GITHUB_REPO in .env overrides this
+    workflow: ci.yml
+    poll_interval: 10         # seconds between status polls
+    timeout: 1200             # seconds to wait for one pipeline run
+
+framework:
+  top_k: 3
+  similarity_threshold: 0.80  # below this, no experience is reused; tune experimentally
+  max_attempts: 3             # bounded retry before escalation to manual review
+
+baseline:
+  top_k: 3
+  manual_review_minutes: 15   # simulated engineer review of the suggestion (RAG baseline only)
+
+analysis:
+  manual_fix_minutes: 30      # added to MTTR when an episode escalates / is not resolved
+
+aws:                          # event-driven mode: `selfheal inject` + `selfheal listen`
+  region: us-east-1
+  queue_url: ""               # SQS queue the webhook Lambda writes to; SELFHEAL_QUEUE_URL in .env overrides this
+  table: selfheal-results     # DynamoDB table for episodes (partition key: episode_id, String); "" = do not store
+
+paths:
+  testbed: testbed
+  faults: faults/catalog.yaml
+  historical_incidents: selfheal/data/historical_incidents.json
+  state: state
+  work: work
+  results: results
